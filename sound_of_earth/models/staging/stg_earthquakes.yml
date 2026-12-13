@@ -1,0 +1,12 @@
+version: 2
+
+models:
+  - name: stg_earthquakes
+    columns:
+      - name: earthquake_id
+        tests:
+          - unique
+          - not_null
+      - name: occurred_at
+        tests:
+          - not_null
