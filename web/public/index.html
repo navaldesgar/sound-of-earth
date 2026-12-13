@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sound of Earth</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    body { margin: 0; background: #0b0b12; color: #eee; font-family: system-ui, sans-serif; }
+    header { padding: 16px 20px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    h1 { margin: 0; font-size: 22px; letter-spacing: 1px; }
+    select, button { background: #1c1c2b; color: #eee; border: 1px solid #444; border-radius: 8px; padding: 8px 12px; font-size: 15px; }
+    button { cursor: pointer; background: #6d28d9; border: none; }
+    #map { height: 60vh; }
+    pre { margin: 0; padding: 16px 20px; color: #a78bfa; font-size: 13px; white-space: pre-wrap; }
+    h2 { padding: 0 20px; margin: 16px 0 4px; font-size: 18px; color: #c4b5fd; }
+    #now { padding: 0 20px; color: #fbbf24; min-height: 22px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🌋 Sound of Earth</h1>
+    <select id="country"><option value="ALL">🌍 Todo el mundo</option></select>
+    <button id="play">▶️ Escuchar</button>
+    <button id="stop">⏹️ Parar</button>
+  </header>
+  <div id="map"></div>
+  <h2 id="title">Así se escucha la Tierra hoy</h2>
+  <p id="now"></p>
+  <div id="repl"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/@strudel/embed@latest"></script>
+  <script>
+    let score, dots = [], timer;
+
+    const map = L.map('map', { worldCopyJump: true }).setView([15, -30], 2);
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+      { attribution: 'Tiles © Esri', maxZoom: 16 }).addTo(map);
+
+    fetch('score.json').then(r => r.json()).then(data => {
+      score = data;
+      document.getElementById('title').textContent =
+        `Así se escucha la Tierra hoy · ${data.total} sismos en las últimas 24 horas`;
+      const sel = document.getElementById('country');
+      data.countries.forEach(c => sel.add(new Option(c.name, c.code)));
+      draw();
+      sel.onchange = draw;
+    });
+
+    function selected() {
+      const code = document.getElementById('country').value;
+      const q = score.quakes.filter(q => code === 'ALL' || q.country_code === code);
+      return q.slice(-64);
+    }
+
+    function draw() {
+      dots.forEach(d => d.remove());
+      dots = selected().map(q => L.circleMarker([q.latitude, q.longitude], {
+        radius: 2 + q.magnitude * 1.5, color: '#a78bfa', weight: 1, fillOpacity: 0.3
+      }).addTo(map).bindTooltip(`${q.place} · M${q.magnitude}`));
+    }
+
+    document.getElementById('play').onclick = async () => {
+      const quakes = selected();
+      if (!quakes.length) return;
+      const notes = quakes.map(q => q.note).join(' ');
+      const gains = quakes.map(q => (0.4 + q.gain).toFixed(2)).join(' ');
+      const cycles = Math.max(quakes.length / 4, 1);
+
+      const code = `// Escrito por la Tierra
+stack(
+  // Los sismos: piano
+  note("${notes}")
+    .gain("${gains}")
+    .sound("piano")
+    .room(0.8)
+    .slow(${cycles}),
+
+  // Fondo ambiental: acordes suaves
+  note("<[c3,g3,eb4] [ab2,eb3,c4] [f2,c3,ab3] [g2,d3,bb3]>")
+    .sound("sine")
+    .attack(2).release(4)
+    .gain(0.2)
+    .room(1)
+    .slow(4),
+
+  // Viento / oceano
+  s("brown").gain(0.05).lpf(700)
+)`;
+      const box = document.getElementById('repl');
+      box.innerHTML = '';
+      const repl = document.createElement('strudel-repl');
+      repl.innerHTML = '<!--\n' + code + '\n-->';
+      box.appendChild(repl);
+
+      let i = 0;
+      clearInterval(timer);
+      timer = setInterval(() => {
+        dots.forEach(d => d.setStyle({ fillOpacity: 0.3, color: '#a78bfa' }));
+        const k = i % quakes.length;
+        dots[k].setStyle({ fillOpacity: 1, color: '#fbbf24' });
+        document.getElementById('now').textContent =
+          `🎵 ${quakes[k].note} · ${quakes[k].place} · M${quakes[k].magnitude} · ${Math.round(quakes[k].depth_km)} km · ${new Date(quakes[k].occurred_at).toLocaleString('es', { dateStyle: 'medium', timeStyle: 'short' })}`;
+        i++;
+      }, 500);
+    };
+
+    document.getElementById('stop').onclick = () => {
+      document.getElementById('repl').innerHTML = ''; clearInterval(timer);
+      document.getElementById('now').textContent = '';
+    };
+  </script>
+</body>
+</html>
